@@ -4,14 +4,12 @@ A Windows PowerShell batch script that converts video files into **CD-i-compatib
 
 It automatically detects source framerates, center-crops to 4:3, encodes compliant MPEG-1 video and MP2 audio, multiplexes with `mplex`, authors a CD-RTOS CD-BRIDGE VCD 2.0 image with `vcdxbuild`, and downloads missing encoding tools on first run.
 
-It's essentially a Powershell implementation of https://github.com/mrchrisster/mister_cdi_vcd_creator/ by the wonderful [@mrchrisster](https://github.com/mrchrisster) plus some personal research I did into ffmpeg's inability to do I frames properly.
-
 ---
 
 ## Features
 
 - **Automatic Dependency Setup**: Checks `PATH` and `.\tools\` for required utilities and downloads missing ones automatically (`ffmpeg`/`ffprobe`, `mjpegtools`, `VCDImager`, and `cdrtfe` for its `cygwin*.dll` runtime).
-- **Automatic TV Standard & Framerate Detection**: Selects PAL (`352×288 @ 25 fps`), NTSC FILM (`352×240 @ 23.976 fps`), NTSC VIDEO (`352×240 @ 29.97 fps`), or optional 24→25 fps PAL speedup.
+- **Automatic or Forced TV Standard**: Auto-detects PAL (`352×288 @ 25 fps`), NTSC FILM (`352×240 @ 23.976 fps`), or NTSC VIDEO (`352×240 @ 29.97 fps`), or forces **PAL** (`-ForcePal`) / **NTSC** (`-ForceNtsc`) regardless of source framerate—with optional 24→25 fps `-PalSpeedup` and 25→23.976 fps `-NtscSlowdown`.
 - **4:3 Center-Cropping & Filtering**: Crops widescreen sources to 4:3, scales with bicubic filtering, and applies light denoising (`hqdn3d`) and EBU R128 loudness normalization (`loudnorm`) by default.
 - **CD-i Bridge Support**: Supports either a local `MISTRVCD.APP` (default) or the classic Philips `CDI_VCD.APP` bridge (`-UseCdiVcd`, downloaded and configured automatically).
 - **Optional CHD Output**: Automatically compresses `.cue`/`.bin` images to `.chd` if `chdman` is available on `PATH`.
@@ -65,7 +63,7 @@ Finished images and logs will appear in `.\output\`.
 ## Usage & Options
 
 ```powershell
-.\vcd_factory.ps1 [-Fast] [-FastAudio] [-Lax] [-ForceMono] [-UseCdiVcd] [-PalSpeedup]
+.\vcd_factory.ps1 [-Fast] [-FastAudio] [-Lax] [-ForceMono] [-UseCdiVcd] [-ForcePal] [-ForceNtsc] [-PalSpeedup] [-NtscSlowdown]
 ```
 
 | Switch | Description |
@@ -75,7 +73,12 @@ Finished images and logs will appear in `.\output\`.
 | `-Lax` | In addition to the strict VCD multiplex (`mplex -f 1 -R11`), builds a second `<name>_lax.bin`/`.cue` (and `.chd`) without `-R11`. |
 | `-ForceMono` | Encodes MP2 audio as **mono @ 128 kbps** instead of **stereo @ 224 kbps** (44.1 kHz in both cases). |
 | `-UseCdiVcd` | Uses the Philips CD-i VCD bridge (`CDI_VCD.APP` + `CDI_VCD.CFG`, auto-downloaded to `.\cdi_fix\`) instead of `.\MISTRVCD.APP`. |
-| `-PalSpeedup` | Converts sub-26 fps sources (e.g., 23.976/24 fps) to **PAL 25 fps (`352×288`)** using `setpts=24/25*PTS` and `atempo=1.0416667`, instead of NTSC FILM. |
+| `-ForcePal` | Forces **PAL (`352×288 @ 25 fps`)** output for every video regardless of input framerate. Keeps original runtime/audio speed via `-r 25` (combine with `-PalSpeedup` for smooth 24→25 fps speedup on film sources). |
+| `-ForceNtsc` | Forces **NTSC (`352×240`)** output for every video regardless of input framerate (`23.976 fps` for `< 25 fps` sources, `29.97 fps` for `25`/`50`/`≥ 26 fps` sources; combine with `-NtscSlowdown` for smooth 25→23.976 fps slowdown on 25 fps sources). |
+| `-PalSpeedup` | Converts 23.976/24 fps sources to **PAL 25 fps (`352×288`)** using `setpts=24/25*PTS` and `atempo=1.0416667`. |
+| `-NtscSlowdown` | Converts 25 fps PAL sources to **NTSC FILM 23.976 fps (`352×240`)** using `setpts=25025/24000*PTS` and `atempo=0.959041`. |
+
+> **Note:** PAL flags (`-ForcePal`, `-PalSpeedup`) and NTSC flags (`-ForceNtsc`, `-NtscSlowdown`) are mutually exclusive.
 
 ### Examples
 
@@ -83,11 +86,14 @@ Finished images and logs will appear in `.\output\`.
 # Standard quality batch conversion using the Philips CD-i bridge
 .\vcd_factory.ps1 -UseCdiVcd
 
-# Fast encode with 24->25 fps PAL speedup and mono audio
-.\vcd_factory.ps1 -UseCdiVcd -Fast -FastAudio -PalSpeedup -ForceMono
+# Force PAL output for all videos (with smooth 24->25 fps speedup on film sources)
+.\vcd_factory.ps1 -UseCdiVcd -ForcePal -PalSpeedup
 
-# Build both strict and lax disc images using MISTRVCD.APP
-.\vcd_factory.ps1 -Lax
+# Force NTSC output for all videos (with smooth 25->23.976 fps slowdown on 25 fps sources)
+.\vcd_factory.ps1 -UseCdiVcd -ForceNtsc -NtscSlowdown
+
+# Fast encode with mono audio and both strict + lax disc images using MISTRVCD.APP
+.\vcd_factory.ps1 -Fast -FastAudio -ForceMono -Lax
 ```
 
 ---
@@ -100,10 +106,13 @@ The script probes the primary video stream (`r_frame_rate`) and rounds to the ne
 
 | Detected FPS | Flag | Output Standard | Framerate | Resolution |
 | :--- | :--- | :--- | :--- | :--- |
-| `25` or `50` | *(any)* | PAL | `25 fps` | `352×288` |
-| `< 26` | `-PalSpeedup` | PAL Speedup | `25 fps` (`24→25`) | `352×288` |
-| `< 26` | *(default)* | NTSC FILM | `23.976 fps` | `352×240` |
-| `≥ 26` (non-50) | *(any)* | NTSC VIDEO | `29.97 fps` | `352×240` |
+| *(any)* | `-ForcePal` | PAL *(Forced)* | `25 fps` | `352×288` |
+| `23`–`24` | `-ForcePal -PalSpeedup` (or `-PalSpeedup`) | PAL Speedup | `25 fps` (`24→25`) | `352×288` |
+| `25` or `50` | *(default)* | PAL | `25 fps` | `352×288` |
+| `25` | `-ForceNtsc -NtscSlowdown` (or `-NtscSlowdown`) | NTSC Slowdown | `23.976 fps` (`25→23.976`) | `352×240` |
+| `25` or `50` | `-ForceNtsc` | NTSC VIDEO *(Forced)* | `29.97 fps` | `352×240` |
+| `< 25` | *(default or `-ForceNtsc`)* | NTSC FILM | `23.976 fps` | `352×240` |
+| `≥ 26` (non-50) | *(default or `-ForceNtsc`)* | NTSC VIDEO | `29.97 fps` | `352×240` |
 
 ### Video & Audio Pipeline
 
