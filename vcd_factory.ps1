@@ -4,7 +4,10 @@ param(
     [switch]$Lax,
     [switch]$ForceMono,
     [switch]$UseCdiVcd,
-    [switch]$PalSpeedup
+    [switch]$ForcePal,
+    [switch]$ForceNtsc,
+    [switch]$PalSpeedup,
+    [switch]$NtscSlowdown
 )
 
 $ErrorActionPreference = "Continue"
@@ -289,7 +292,40 @@ function Process-Video {
     $speedupVf = ""
     $speedupAf = ""
 
-    if ($fpsInt -eq 25 -or $fpsInt -eq 50) {
+    if ($ForcePal) {
+        $ffRate = "-r 25"; $tvStd = "-n p -F 3"; $res = "352:288"
+        if ($fpsInt -eq 25 -or $fpsInt -eq 50) {
+            $modeMsg = "PAL (25 fps)"
+        } elseif (($fpsInt -eq 23 -or $fpsInt -eq 24) -and $PalSpeedup) {
+            $modeMsg = "PAL Speedup (24 -> 25 fps)"
+            $speedupVf = "setpts=24/25*PTS,"
+            $speedupAf = "atempo=1.0416667,"
+        } else {
+            $modeMsg = "PAL (Forced 25 fps)"
+        }
+    } elseif ($ForceNtsc) {
+        $res = "352:240"
+        if ($fpsInt -eq 25 -and $NtscSlowdown) {
+            $modeMsg = "NTSC Slowdown (25 -> 23.976 fps)"
+            $ffRate = "-r 24000/1001"; $tvStd = "-n n -F 1"
+            $speedupVf = "setpts=25025/24000*PTS,"
+            $speedupAf = "atempo=0.959041,"
+        } elseif ($fpsInt -lt 25) {
+            $modeMsg = "NTSC FILM (23.976 fps)"
+            $ffRate = "-r 24000/1001"; $tvStd = "-n n -F 1"
+        } elseif ($fpsInt -eq 25 -or $fpsInt -eq 50) {
+            $modeMsg = "NTSC VIDEO (Forced 29.97 fps)"
+            $ffRate = "-r 30000/1001"; $tvStd = "-n n -F 4"
+        } else {
+            $modeMsg = "NTSC VIDEO (29.97 fps)"
+            $ffRate = "-r 30000/1001"; $tvStd = "-n n -F 4"
+        }
+    } elseif ($fpsInt -eq 25 -and $NtscSlowdown) {
+        $modeMsg = "NTSC Slowdown (25 -> 23.976 fps)"
+        $ffRate = "-r 24000/1001"; $tvStd = "-n n -F 1"; $res = "352:240"
+        $speedupVf = "setpts=25025/24000*PTS,"
+        $speedupAf = "atempo=0.959041,"
+    } elseif ($fpsInt -eq 25 -or $fpsInt -eq 50) {
         $modeMsg = "PAL (25 fps)"
         $ffRate = "-r 25"; $tvStd = "-n p -F 3"; $res = "352:288"
     } elseif ($fpsInt -lt 26 -and $PalSpeedup) {
@@ -393,6 +429,11 @@ function Process-Video {
 }
 
 # --- MAIN ---
+if (($ForcePal -and $ForceNtsc) -or ($ForceNtsc -and $PalSpeedup) -or ($ForcePal -and $NtscSlowdown) -or ($PalSpeedup -and $NtscSlowdown)) {
+    Write-Host "ERROR: Conflicting TV standard flags. Use PAL flags (-ForcePal / -PalSpeedup) OR NTSC flags (-ForceNtsc / -NtscSlowdown), not both." -ForegroundColor Red
+    exit 1
+}
+
 Check-Dependencies
 if ($UseCdiVcd) { Setup-Bridge }
 if (-not (Test-Path $InputDir))  { New-Item -ItemType Directory -Path $InputDir  | Out-Null }
