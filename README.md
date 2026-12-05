@@ -4,6 +4,7 @@ A Windows PowerShell batch script that converts video files into **CD-i-compatib
 
 It automatically detects source framerates, center-crops to 4:3, encodes compliant MPEG-1 video and MP2 audio, multiplexes with `mplex`, authors a CD-RTOS CD-BRIDGE VCD 2.0 image with `vcdxbuild`, and downloads missing encoding tools on first run.
 
+Essentially a Powershell implementation of https://github.com/mrchrisster/mister_cdi_vcd_creator/ by the wonderful [@mrchrisster](https://github.com/mrchrisster) plus some personal reading I did into ffmpeg's inability to do I frames properly helped by the CDI Community Discord.
 ---
 
 ## Features
